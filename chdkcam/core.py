@@ -58,6 +58,7 @@ DEFAULT_CFG = {
     "retries": 1,
     "day_video": True,     # Tagesvideos automatisch erstellen (wenn das Licht aus ist)
     "day_fps": 24,
+    "day_fps_scale": True,  # FPS je Position ans Intervall anpassen (gleiche Videodauer pro Tag)
     "day_width": 1920,
     "overlay": True,       # Datum/Uhrzeit im Video einblenden
     "wb_presets": [],      # eigene Weissabgleiche: {id, name, wb (Kamera-Modus), gain [R,G,B]}
@@ -250,6 +251,7 @@ def validate_cfg(new):
     c["overlay"] = bool(new.get("overlay", c["overlay"]))
     c["day_video"] = bool(new.get("day_video", c["day_video"]))
     c["day_fps"] = _clamp(new.get("day_fps", c["day_fps"]), 1, 60)
+    c["day_fps_scale"] = bool(new.get("day_fps_scale", c["day_fps_scale"]))
     c["day_width"] = _clamp(new.get("day_width", c["day_width"]), 320, 4000)
     pos = new.get("positions", c["positions"])
     if not isinstance(pos, list):
@@ -312,6 +314,16 @@ def light_on(c, now=None):
 
 def pos_interval(c, p):
     return p.get("interval_min") or c["interval_min"]
+
+
+def pos_fps(c, p):
+    """Bilder pro Sekunde fuers Tagesvideo dieser Position.
+    day_fps gilt fuers Standard-Intervall; bei anderem Intervall wird umgerechnet,
+    damit ein Tag bei jeder Position gleich lange laeuft (z. B. 24 fps bei 10 min -> 8 fps bei 30 min)."""
+    fps = float(c["day_fps"])
+    if c.get("day_fps_scale"):
+        fps = fps * c["interval_min"] / pos_interval(c, p)
+    return round(min(max(fps, 0.1), 240.0), 3)
 
 
 def due_positions(c, now=None):

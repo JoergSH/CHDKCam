@@ -52,10 +52,11 @@ def run(force=False):
             if len(files) < 2:
                 continue
             try:
-                render.render(files, out, fps=c["day_fps"], width=c["day_width"],
-                              overlay=c["overlay"])
-                core.log(core.CAP_LOG, "Tagesvideo %s (%d Bilder)" % (os.path.basename(out),
-                                                                     len(files)))
+                fps = core.pos_fps(c, p)
+                render.render(files, out, fps=fps, width=c["day_width"],
+                              overlay=c["overlay"], out_fps=c["day_fps"])
+                core.log(core.CAP_LOG, "Tagesvideo %s (%d Bilder, %g Bilder/s)" % (
+                    os.path.basename(out), len(files), fps))
                 made += 1
             except Exception as e:  # noqa: BLE001
                 core.log_error("Tagesvideo %s/%s: %s" % (p["id"], day, e))

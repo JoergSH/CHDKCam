@@ -83,8 +83,10 @@ def encoder():
     return "libx264" if "libx264" in out else "mpeg4"
 
 
-def render(files, out_path, fps=24, width=1920, on_progress=None, overlay=False):
-    """Baut das Video. on_progress(frame, total) wird regelmaessig aufgerufen."""
+def render(files, out_path, fps=24, width=1920, on_progress=None, overlay=False, out_fps=None):
+    """Baut das Video. on_progress(frame, total) wird regelmaessig aufgerufen.
+    fps = Bilder pro Sekunde (darf krumm sein); out_fps = Bildrate der Datei. Ist fps kleiner,
+    wird jedes Bild entsprechend laenger gezeigt (Zusammenfuegen bleibt so moeglich)."""
     if not files:
         raise RuntimeError("keine Bilder im Zeitraum")
     enc = encoder()
@@ -97,7 +99,13 @@ def render(files, out_path, fps=24, width=1920, on_progress=None, overlay=False)
         vf += ",format=yuv420p"
         cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
                "-framerate", str(fps), "-i", os.path.join(tmp, "%06d.jpg"),
-               "-vf", vf, "-c:v", enc]
+               "-vf", vf]
+        if out_fps and fps < out_fps:
+            cmd += ["-r", str(out_fps)]
+            total_frames = int(round(len(files) * out_fps / fps))
+        else:
+            total_frames = len(files)
+        cmd += ["-c:v", enc]
         if enc == "libx264":
             cmd += ["-preset", "veryfast", "-crf", "22"]
         else:
@@ -105,7 +113,7 @@ def render(files, out_path, fps=24, width=1920, on_progress=None, overlay=False)
         part = out_path + ".part.mp4"
         cmd += ["-movflags", "+faststart", "-progress", "pipe:1", "-nostats", part]
         p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        total = len(files)
+        total = total_frames
         for line in p.stdout:
             if line.startswith("frame=") and on_progress:
                 try:

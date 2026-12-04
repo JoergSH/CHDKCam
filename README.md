@@ -73,6 +73,13 @@ Alternativ aus dem geklonten Repo: `git clone https://github.com/JoergSH/chdkcam
 5. An der Kamera: *Autom. Abschaltung: Aus*, Modus **P**, ggf. manuellen Weißabgleich messen.
 6. Dauerbetrieb nur mit Netzteil (SX20: DC IN 7,4 V, 2 A).
 
+## Tagesvideos und Intervall
+
+Die eingestellte FPS gilt für das Standard-Intervall. Ist „FPS ans Intervall anpassen“ aktiv (Standard),
+bekommen Positionen mit eigenem Intervall entsprechend weniger Bilder pro Sekunde, damit ein Tag bei jeder
+Position gleich lange läuft. Beispiel: Standard 10 min bei 24 fps, Position alle 30 min → 8 Bilder/s.
+Die Videodatei hat trotzdem 24 fps (Bilder werden länger gezeigt), Zusammenfügen funktioniert weiter.
+
 ## Sicherung auf SD-Karte / USB-Laufwerk
 
 In den Einstellungen lässt sich ein Archiv-Ordner angeben. Nach dem Tagesvideo werden die Bilder
