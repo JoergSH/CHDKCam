@@ -96,9 +96,9 @@ pre{white-space:pre-wrap;font-size:12px;color:var(--dim);margin:0;max-height:300
     <div class="row"><label>Zoom <input type="range" min="0" max="128" id="f_zoom" value="0">
       <input type="number" min="0" max="128" id="f_zoomn" value="0"></label></div>
     <div class="row"><label>Fokus mm <input type="number" id="f_focus" value="0" min="0"></label>
-      <label>Belichtung s <input id="f_tv" placeholder="auto" style="width:80px"></label>
-      <label>ISO <input type="number" id="f_iso" value="0" min="0" max="3200"></label>
-      <label title="Blendenzahl, z. B. 8 – größere Zahl = mehr Schärfentiefe, aber dunkler">Blende f/ <input type="number" id="f_av" placeholder="auto" min="0" max="16" step="0.1" style="width:70px"></label>
+      <label>Belichtung s <select id="f_tv"></select></label>
+      <label>ISO <select id="f_iso"></select></label>
+      <label title="Blendenzahl, z. B. 8 – größere Zahl = mehr Schärfentiefe, aber dunkler">Blende f/ <select id="f_av"></select></label>
       <label>Blitz <select id="f_flash"><option value="camera">wie Kamera</option><option value="off">aus</option><option value="auto">automatisch</option><option value="on">immer</option></select></label>
       <label>Weißabgleich <select id="f_wb"></select></label></div>
     <div class="row"><label><input type="checkbox" id="f_dng"> zusätzlich RAW (DNG, ca. 19 MB)</label></div>
@@ -253,9 +253,9 @@ function renderPositions(){
     <div class="row"><label>Zoom <input type="range" min="0" max="128" data-k="zoom" value="${p.zoom}">
       <input type="number" min="0" max="128" data-k="zoomn" value="${p.zoom}"></label></div>
     <div class="row"><label>Fokus mm <input type="number" data-k="focus_mm" value="${p.focus_mm}" min="0"></label>
-      <label>Belichtung s <input data-k="tv" value="${esc(p.tv)}" placeholder="auto" style="width:80px"></label>
-      <label>ISO <input type="number" data-k="iso" value="${p.iso}" min="0" max="3200"></label>
-      <label title="Blendenzahl, z. B. 8 – größere Zahl = mehr Schärfentiefe, aber dunkler">Blende f/ <input type="number" data-k="av" value="${p.av||''}" placeholder="auto" min="0" max="16" step="0.1" style="width:70px"></label>
+      <label>Belichtung s <select data-k="tv">${optList(TV_LIST,p.tv)}</select></label>
+      <label>ISO <select data-k="iso">${optList(ISO_LIST,p.iso)}</select></label>
+      <label title="Blendenzahl, z. B. 8 – größere Zahl = mehr Schärfentiefe, aber dunkler">Blende f/ <select data-k="av">${optList(AV_LIST,p.av)}</select></label>
       <label>Blitz <select data-k="flash">${[['camera','wie Kamera'],['off','aus'],['auto','automatisch'],['on','immer']].map(([v,t])=>`<option value="${v}" ${p.flash===v?'selected':''}>${t}</option>`).join('')}</select></label>
       <label>Weißabgleich <select data-k="wb">${wbOptions(p.wb)}</select></label></div>
     <div class="row"><label>Bildgröße <select data-k="size">${[['camera','wie Kamera'],['L','L 4000×3000 (12 MP)'],['M1','M1 3264×2448 (8 MP)'],['M2','M2 2592×1944 (5 MP)'],['M3','M3 1600×1200 (2 MP)']].map(([v,t])=>`<option value="${v}" ${p.size===v?'selected':''}>${t}</option>`).join('')}</select></label>
@@ -286,12 +286,23 @@ function renderPositions(){
       const done=t=>msg.innerHTML=t+' eingetragen – <b>Speichern</b> nicht vergessen';
       const tf=msg.querySelector('[data-takef]'),tb=msg.querySelector('[data-take]');
       if(tf)tf.onclick=()=>{q('focus_mm').value=f.focus_mm;done('Fokus');};
-      if(tb)tb.onclick=()=>{if(!fixF)q('focus_mm').value=f.focus_mm;if(f.tv&&!fixT)q('tv').value=f.tv;if(f.iso&&!fixI)q('iso').value=f.iso;done('Werte');};
+      if(tb)tb.onclick=()=>{if(!fixF)q('focus_mm').value=f.focus_mm;if(f.tv&&!fixT)setSel(q('tv'),TV_LIST,f.tv);if(f.iso&&!fixI)setSel(q('iso'),ISO_LIST,f.iso);done('Werte');};
       wbTool(img,`${r.url}?t=${r.t}`,`${r.full}?t=${r.t}`,()=>{readPositions();return CFG.positions[i];},(wb,preset)=>{if(preset){document.querySelectorAll('#poslist [data-k="wb"]').forEach(sl=>{const v=sl.value;sl.innerHTML=wbOptions(v);});
           CFG.positions[i].gain=[1,1,1];showGain(card,[1,1,1]);}q('wb').value=wb;},
         g=>{CFG.positions[i].gain=g;showGain(card,g);});};
   });
 }
+// Werte, die die SX20 kann (Drittelstufen)
+const TV_LIST=['15','13','10','8','6','5','4','3.2','2.5','2','1.6','1.3','1','0.8','0.6','0.5','0.4','0.3',
+  '1/4','1/5','1/6','1/8','1/10','1/13','1/15','1/20','1/25','1/30','1/40','1/50','1/60','1/80','1/100','1/125',
+  '1/160','1/200','1/250','1/320','1/400','1/500','1/640','1/800','1/1000','1/1250','1/1600','1/2000','1/2500','1/3200'];
+const ISO_LIST=['80','100','125','160','200','250','320','400','500','640','800','1000','1250','1600'];
+const AV_LIST=['2.8','3.2','3.5','4','4.5','5','5.6','6.3','7.1','8'];
+const normV=v=>{v=String(v??'').trim();return(v===''||v==='0')?'':(isNaN(+v)||v.includes('/')?v:String(+v));};
+// Auswahl mit "auto"; ein vorhandener Wert, der nicht in der Liste steht, bleibt als eigener Eintrag erhalten
+function optList(list,cur){cur=normV(cur);const all=cur&&!list.includes(cur)?[cur+'|eigener Wert: '+cur].concat(list):list;
+  return '<option value="">auto</option>'+all.map(x=>{const[v,t]=x.split('|');return `<option value="${v}" ${v===cur?'selected':''}>${t||v}</option>`;}).join('');}
+function setSel(el,list,v){el.innerHTML=optList(list,v);}
 const WB_BASE=[['camera','wie Kamera'],['auto','automatisch'],['day','Tageslicht'],['cloudy','bewölkt'],['tungsten','Kunstlicht'],['fluor','Leuchtstoff'],['fluor_h','Leuchtstoff H'],['custom','manuell (an der Kamera gemessen)']];
 const wbLabel=v=>(WB_BASE.find(x=>x[0]===v)||[,v])[1];
 function wbOptions(sel){return WB_BASE.concat((CFG?.wb_presets||[]).map(p=>['p:'+p.id,'★ '+p.name]))
@@ -372,7 +383,7 @@ $('camchk').onclick=async()=>{$('camst').textContent='frage Kamera …';const r=
     :`<span class="err">nicht verbunden</span> ${esc(r.error)}`;};
 
 // ---------- Foto
-function loadFoto(){const fw=$('f_wb'),kw=fw.value||'camera';fw.innerHTML=wbOptions(kw);fillFsrc();loadPhotos();}
+function loadFoto(){if(!$('f_tv').options.length){setSel($('f_tv'),TV_LIST,'');setSel($('f_iso'),ISO_LIST,'');setSel($('f_av'),AV_LIST,'');}const fw=$('f_wb'),kw=fw.value||'camera';fw.innerHTML=wbOptions(kw);fillFsrc();loadPhotos();}
 function fillFsrc(keep){const sel=$('fsrc');keep=keep===undefined?sel.value:keep;
   const pos=(CFG?.positions||[]).map(p=>`<option value="pos:${p.id}">${esc(p.name)}</option>`).join('');
   const pro=(CFG?.photo_profiles||[]).map(p=>`<option value="pro:${p.id}">★ ${esc(p.name)}</option>`).join('');
@@ -380,7 +391,7 @@ function fillFsrc(keep){const sel=$('fsrc');keep=keep===undefined?sel.value:keep
   sel.value=[...sel.options].some(o=>o.value===keep)?keep:'';$('fpdel').disabled=!sel.value.startsWith('pro:');}
 $('fsrc').onchange=()=>{const v=$('fsrc').value,id=v.slice(4);$('fpdel').disabled=!v.startsWith('pro:');
   const p=v.startsWith('pro:')?(CFG.photo_profiles||[]).find(x=>x.id===id):(CFG.positions||[]).find(x=>x.id===id);if(!p)return;
-  $('f_zoom').value=$('f_zoomn').value=p.zoom;$('f_focus').value=p.focus_mm;$('f_tv').value=p.tv;$('f_iso').value=p.iso;$('f_av').value=p.av||'';
+  $('f_zoom').value=$('f_zoomn').value=p.zoom;$('f_focus').value=p.focus_mm;setSel($('f_tv'),TV_LIST,p.tv);setSel($('f_iso'),ISO_LIST,p.iso);setSel($('f_av'),AV_LIST,p.av);
   $('f_flash').value=p.flash||'camera';$('f_wb').value=p.wb||'camera';if($('f_wb').value!==(p.wb||'camera'))$('f_wb').value='camera';
   if(v.startsWith('pro:'))$('f_dng').checked=!!p.dng;};
 $('fpsave').onclick=async()=>{const cur=$('fsrc').value.startsWith('pro:')?(CFG.photo_profiles||[]).find(x=>'pro:'+x.id===$('fsrc').value):null;
