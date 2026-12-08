@@ -98,6 +98,7 @@ pre{white-space:pre-wrap;font-size:12px;color:var(--dim);margin:0;max-height:300
     <div class="row"><label>Fokus mm <input type="number" id="f_focus" value="0" min="0"></label>
       <label>Belichtung s <input id="f_tv" placeholder="auto" style="width:80px"></label>
       <label>ISO <input type="number" id="f_iso" value="0" min="0" max="3200"></label>
+      <label title="Blendenzahl, z. B. 8 – größere Zahl = mehr Schärfentiefe, aber dunkler">Blende f/ <input type="number" id="f_av" placeholder="auto" min="0" max="16" step="0.1" style="width:70px"></label>
       <label>Blitz <select id="f_flash"><option value="camera">wie Kamera</option><option value="off">aus</option><option value="auto">automatisch</option><option value="on">immer</option></select></label>
       <label>Weißabgleich <select id="f_wb"></select></label></div>
     <div class="row"><label><input type="checkbox" id="f_dng"> zusätzlich RAW (DNG, ca. 19 MB)</label></div>
@@ -379,7 +380,7 @@ function fillFsrc(keep){const sel=$('fsrc');keep=keep===undefined?sel.value:keep
   sel.value=[...sel.options].some(o=>o.value===keep)?keep:'';$('fpdel').disabled=!sel.value.startsWith('pro:');}
 $('fsrc').onchange=()=>{const v=$('fsrc').value,id=v.slice(4);$('fpdel').disabled=!v.startsWith('pro:');
   const p=v.startsWith('pro:')?(CFG.photo_profiles||[]).find(x=>x.id===id):(CFG.positions||[]).find(x=>x.id===id);if(!p)return;
-  $('f_zoom').value=$('f_zoomn').value=p.zoom;$('f_focus').value=p.focus_mm;$('f_tv').value=p.tv;$('f_iso').value=p.iso;
+  $('f_zoom').value=$('f_zoomn').value=p.zoom;$('f_focus').value=p.focus_mm;$('f_tv').value=p.tv;$('f_iso').value=p.iso;$('f_av').value=p.av||'';
   $('f_flash').value=p.flash||'camera';$('f_wb').value=p.wb||'camera';if($('f_wb').value!==(p.wb||'camera'))$('f_wb').value='camera';
   if(v.startsWith('pro:'))$('f_dng').checked=!!p.dng;};
 $('fpsave').onclick=async()=>{const cur=$('fsrc').value.startsWith('pro:')?(CFG.photo_profiles||[]).find(x=>'pro:'+x.id===$('fsrc').value):null;
@@ -394,7 +395,7 @@ $('fpdel').onclick=async()=>{const v=$('fsrc').value;if(!v.startsWith('pro:'))re
   if(!p||!confirm('Profil „'+p.name+'“ löschen?'))return;
   const r=await api('/api/config',{photo_profiles:CFG.photo_profiles.filter(x=>x.id!==p.id)});CFG.photo_profiles=r.photo_profiles;fillFsrc('');$('fmsg').textContent='Profil gelöscht';};
 $('f_zoom').oninput=()=>$('f_zoomn').value=$('f_zoom').value;$('f_zoomn').oninput=()=>$('f_zoom').value=$('f_zoomn').value;
-const fset=()=>({zoom:+$('f_zoomn').value,focus_mm:+$('f_focus').value||0,tv:$('f_tv').value.trim(),iso:+$('f_iso').value||0,
+const fset=()=>({zoom:+$('f_zoomn').value,focus_mm:+$('f_focus').value||0,tv:$('f_tv').value.trim(),iso:+$('f_iso').value||0,av:+$('f_av').value||0,
   flash:$('f_flash').value,wb:$('f_wb').value,dng:$('f_dng').checked});
 const fbusy=on=>document.querySelectorAll('#fcard button').forEach(b=>b.disabled=on);
 $('flive').onclick=async()=>{fbusy(true);$('fmsg').textContent='Sucherbild …';const r=await api('/api/live',{zoom:+$('f_zoomn').value});fbusy(false);
