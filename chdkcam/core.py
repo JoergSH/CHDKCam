@@ -62,6 +62,7 @@ DEFAULT_CFG = {
     "day_width": 1920,
     "overlay": True,       # Datum/Uhrzeit im Video einblenden
     "wb_presets": [],      # eigene Weissabgleiche: {id, name, wb (Kamera-Modus), gain [R,G,B]}
+    "photo_profiles": [],  # gespeicherte Einstellungen fuer den Foto-Reiter: {id, name, zoom, focus_mm, ...}
     "archive": False,      # nach dem Tagesvideo Bilder (und Video) auf ein Archiv-Laufwerk sichern
     "archive_dir": "",     # z. B. /mnt/sdkarte
     "archive_delete": False,  # lokale Originale nach erfolgreicher Sicherung loeschen
@@ -245,6 +246,18 @@ def validate_cfg(new):
                        "wb": x.get("wb") if x.get("wb") in WB_MODES else "camera",
                        "gain": _gain(x.get("gain"))})
     c["wb_presets"] = out_pr[:20]
+    pf = new.get("photo_profiles", c["photo_profiles"])
+    out_pf, seen_pf = [], set()
+    for k, x in enumerate(pf if isinstance(pf, list) else []):
+        if not isinstance(x, dict):
+            continue
+        vp = validate_position(x, k)
+        if vp["id"] in seen_pf:
+            continue
+        seen_pf.add(vp["id"])
+        out_pf.append({key: vp[key] for key in ("id", "name", "zoom", "focus_mm", "tv", "iso",
+                                                  "av", "flash", "wb", "dng")})
+    c["photo_profiles"] = out_pf[:30]
     c["archive"] = bool(new.get("archive", c["archive"]))
     c["archive_dir"] = str(new.get("archive_dir", c["archive_dir"]) or "").strip()[:200]
     c["archive_delete"] = bool(new.get("archive_delete", c["archive_delete"]))
