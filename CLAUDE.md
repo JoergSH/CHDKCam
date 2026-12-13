@@ -61,36 +61,42 @@ Daten in `~/chdkcam`: `config.json`, `status.json`, `capture.log`, `error.log`, 
 - Foto-Reiter: Profile speichern/laden/löschen (`photo_profiles` in der Konfiguration),
   Blende einstellbar, Belichtung/ISO/Blende als Auswahlfelder (auch bei den Positionen).
 
-## Offenes Problem: Aussetzer (Stand 13.12.2026)
+## Aussetzer: Ursache gefunden (13.12.2026)
 
-Symptome:
-1. Aufnahmen schlagen über Stunden fehl mit
-   `ERROR: no matching devices found; ERROR: not connected` – chdkptp findet die Kamera nicht.
-   Beispiel 09.12.: ab 12:25 bis zum manuellen Neustart des TERRA PAD um 20:24. Direkt nach dem
-   Neustart klappt die erste Runde sofort (Kamera war an und in Ordnung).
-   Im Kernel-Log (`journalctl -k`) gab es in diesem Zeitraum KEINE USB-Meldungen.
-2. Am 13.12. abends zeigte die Weboberfläche zeitweise nichts (Galerie leer), danach ging es
-   von selbst wieder – ohne Neustart.
+Diagnose per SSH (`ssh joerg@192.168.1.111` geht ohne Passwort, `sudo` braucht eins):
 
-Was feststeht:
-- CHDKCam selbst hängt nicht: Timer und Webserver laufen weiter (journalctl zeigt jede Minute
-  einen Lauf; Web-Log hat nur harmlose `ConnectionResetError` vom Browser).
-- Galerie und Tagesliste lesen lokal UND aus dem Archiv auf der SD-Karte (`core.image_dirs`).
-  Reagiert die Karte nicht, warten diese Abfragen.
-- Kamera und Kartenleser hängen beide am USB des TERRA PAD.
-
-Nächste Schritte (am besten, während der Fehler besteht, vor einem Neustart):
+USB-Aufbau am TERRA PAD (alles an EINEM Port, usb1-port2):
 ```
-lsusb                                   # Kamera (Canon) und Kartenleser noch da?
-~/chdkptp/chdkptp-run.sh -e"list"       # findet chdkptp die Kamera?
-journalctl -k --since "-2h" --no-pager | tail -40
-journalctl -u chdkcam-capture --since "-1h" --no-pager | grep -E "error|\"ok\""
-time ls <Archiv-Ordner>/chdkcam         # wie schnell antwortet die SD-Karte?
-journalctl --since "2026-12-09 12:18" --until "2026-12-09 12:27" --no-pager   # was passierte beim Ausfall?
+1-2    GenesysLogic USB2.1 Hub (05e3:0610)
+ ├ 1-2.1  ESP32-S3 Master (Espressif USB-JTAG), Logger :8091
+ ├ 1-2.2  zweiter Genesys-Hub (05e3:0604) → 1-2.2.1 RP2040 Multimodul, Logger :8090
+ ├ 1-2.3  Kartenleser (05e3:0747) → /mnt/sdkarte (exfat, x-systemd.automount, device-timeout=10)
+ └ 1-2.4  Canon SX20 (04a9:31e4)
 ```
-- Kamera in `lsusb` vorhanden, chdkptp findet sie aber nicht → anderes Programm blockiert den
-  Zugriff (z. B. gvfs/gphoto2-Monitor; der Installer maskiert ihn nur für den CHDKCam-User).
-- Kamera fehlt auch in `lsusb` → USB-Problem am TERRA PAD (Port, Hub, Autosuspend).
+Zwei Fehlerbilder, beide elektrisch (Störungen im Zelt), nicht CHDKCam:
+1. **Ganzer Hub fällt weg**: 13.12. 20:18:36 `usb usb1-port2: disabled by hub (EMI?)`, danach
+   `device descriptor read/64, error -71` / `unable to enumerate` alle 5 min – der Hub meldet sich
+   nicht mehr an. Kamera UND Kartenleser fehlen in `lsusb`. 40 s vorher meldete der Multimodul-
+   Logger schon „keine Daten seit 10 s“. Schon 10:41–11:25 Störungen am inneren Hub 1-2.2.
+2. **Nur die Kamera fällt weg**: 12.12. 11:47:34 `usb 1-2.4: USB disconnect` ohne Wiederanmeldung,
+   gleichzeitig RS485 „Fan Timeout“ und ESP-NOW-Node offline → Störung im Zelt, Kamera aus/abgestürzt.
+   Ebenso 13.12.: Kamera nach dem Neustart 02:30 gar nicht am Bus, erst 10:38 wieder.
 
-Mögliche Verbesserungen, wenn die Ursache klar ist: USB-Reset statt Rechner-Neustart, Archivzugriff
-in der Oberfläche mit Timeout, damit eine hängende SD-Karte die Galerie nicht blockiert.
+Folge für die Oberfläche: fehlt der Kartenleser, wartet jeder Zugriff auf `/mnt/sdkarte/...` 10 s
+(Automount). `/api/status` brauchte so 20 s → Galerie leer. Behoben (siehe unten).
+
+Software-Änderungen dazu:
+- `core.archive_status` prüft das Archiv im Hintergrund-Thread, wartet höchstens `ARCHIVE_WAIT`
+  (2 s, im Tageslauf 30 s) und merkt sich das Ergebnis `ARCHIVE_TTL` (30 s).
+- `core.camera_on_usb()` schaut in `/sys/bus/usb/devices` nach einer Canon (04a9). Fehlt sie,
+  kein chdkptp-Aufruf und keine Wiederholung, Fehlermeldung `NO_USB` statt „no matching devices“.
+
+Offen / nächste Schritte:
+- Hardware: Kamera und Kartenleser nicht im selben Hub wie die Logger, kurze Kabel, Ferrite,
+  aktiver (eigenes Netzteil) Hub; herausfinden, was im Zelt zu den Zeitpunkten schaltet.
+- Test, ob ein Reset des USB-Controllers den toten Hub zurückholt (statt Neustart):
+  `echo 0000:00:14.0 | sudo tee /sys/bus/pci/drivers/xhci_hcd/unbind; sleep 3;
+   echo 0000:00:14.0 | sudo tee /sys/bus/pci/drivers/xhci_hcd/bind`
+  Wenn ja: automatisch auslösen (sudoers-Regel für ein Reset-Skript), wenn die Canon fehlt.
+- Abgestürzte Kamera lässt sich per USB nicht zurückholen → nur Strom aus/an (z. B. schaltbare
+  Steckdose am Kamera-Netzteil).

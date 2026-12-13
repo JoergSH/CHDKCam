@@ -20,6 +20,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 DATA = os.path.expanduser(os.environ.get("CHDKCAM_DATA", "~/chdkcam"))
@@ -438,8 +439,32 @@ def rs_args(p):
     return a
 
 
+CANON_VID = "04a9"
+NO_USB = ("Kamera nicht am USB (Kamera aus/abgestuerzt, oder Kabel/USB-Hub weg; "
+          "lsusb zeigt keine Canon)")
+
+
+def camera_on_usb():
+    """True, wenn eine Canon-Kamera am USB angemeldet ist; None, wenn nicht pruefbar."""
+    base = "/sys/bus/usb/devices"
+    try:
+        names = os.listdir(base)
+    except OSError:
+        return None
+    for n in names:
+        try:
+            with open(os.path.join(base, n, "idVendor")) as f:
+                if f.read().strip() == CANON_VID:
+                    return True
+        except OSError:
+            pass
+    return False
+
+
 def camera_status(c=None):
     c = c or load_cfg()
+    if camera_on_usb() is False:
+        return {"connected": False, "error": NO_USB}
     with CamLock(timeout=60):
         out = run_chdkptp(c, [
             "luar return get_mode(), get_zoom(), get_zoom_steps(), get_vbatt(), "
@@ -617,8 +642,9 @@ def capture(c=None, only=None, lock_timeout=120, ids=None):
     result = {"time": now.isoformat(timespec="seconds"), "shots": {}, "ok": False}
     todo = positions
     out = ""
+    usb_missing = camera_on_usb() is False
     with CamLock(timeout=lock_timeout):
-        for attempt in range(c["retries"] + 1):
+        for attempt in range(0 if usb_missing else c["retries"] + 1):
             res, out = shoot_positions(c, todo, dest)
             for p in todo:
                 path = res.get(p["id"])
@@ -646,7 +672,7 @@ def capture(c=None, only=None, lock_timeout=120, ids=None):
     result["ok"] = not todo
     if todo:
         errs = _errors(out)
-        result["error"] = "; ".join(errs[:3]) or "kein Bild erhalten"
+        result["error"] = NO_USB if usb_missing else ("; ".join(errs[:3]) or "kein Bild erhalten")
         log_error("Aufnahme fehlgeschlagen (%s): %s" % (",".join(result["missing"]),
                                                        result["error"]))
     log(CAP_LOG, "Runde %s: %d/%d Bilder%s" % (
@@ -893,30 +919,64 @@ def liveview(zoom=None, c=None):
 
 
 # ------------------------------------------------------------ Archiv
-def archive_root(c=None):
-    """Zielordner im Archiv-Laufwerk, oder None wenn nicht aktiv/erreichbar."""
-    c = c or load_cfg()
-    d = c.get("archive_dir")
-    if not d:
-        return None
-    d = os.path.expanduser(d)
-    if not os.path.isdir(d):
-        return None
-    return os.path.join(d, "chdkcam")
+ARCHIVE_WAIT = 2.0    # so lange wartet eine Abfrage hoechstens auf das Archiv-Laufwerk (s)
+ARCHIVE_TTL = 30      # Ergebnis der Pruefung so lange merken (s)
+_arch = {"dir": None, "t": 0.0, "res": None, "thread": None, "started": 0.0}
+_arch_lock = threading.Lock()
+
+
+def _archive_check(d):
+    """Prueft das Archiv-Laufwerk. Kann lange haengen (fehlender Kartenleser:
+    das Automount wartet auf das Geraet), deshalb nur im Hintergrund-Thread aufrufen."""
+    try:
+        os.listdir(d)                       # haengt die Karte ggf. erst ein
+        if not os.access(d, os.W_OK):
+            return {"ok": False, "msg": "keine Schreibrechte"}
+        du = shutil.disk_usage(d)
+        return {"ok": True, "msg": "bereit", "free_gb": round(du.free / 1e9, 1),
+                "total_gb": round(du.total / 1e9, 1)}
+    except FileNotFoundError:
+        return {"ok": False, "msg": "Ordner nicht vorhanden (Karte nicht eingehaengt?)"}
+    except OSError as e:
+        return {"ok": False, "msg": "Karte nicht erreichbar (%s)" % (e.strerror or e)}
+
+
+def _archive_run(d):
+    res = _archive_check(d)
+    with _arch_lock:
+        _arch.update(dir=d, t=time.time(), res=res)
 
 
 def archive_status(c=None):
+    """Zustand des Archivs, ohne die Oberflaeche zu blockieren: die Pruefung laeuft in einem
+    Thread und wird hoechstens ARCHIVE_WAIT s abgewartet; das Ergebnis gilt ARCHIVE_TTL s."""
     c = c or load_cfg()
     d = os.path.expanduser(c.get("archive_dir") or "")
     if not d:
         return {"ok": False, "msg": "kein Ordner eingestellt"}
-    if not os.path.isdir(d):
-        return {"ok": False, "msg": "Ordner nicht vorhanden (Karte nicht eingehaengt?)"}
-    if not os.access(d, os.W_OK):
-        return {"ok": False, "msg": "keine Schreibrechte"}
-    du = shutil.disk_usage(d)
-    return {"ok": True, "msg": "bereit", "free_gb": round(du.free / 1e9, 1),
-            "total_gb": round(du.total / 1e9, 1)}
+    now = time.time()
+    with _arch_lock:
+        if _arch["dir"] == d and _arch["res"] and now - _arch["t"] < ARCHIVE_TTL:
+            return _arch["res"]
+        th = _arch["thread"]
+        if not (th and th.is_alive()):
+            th = threading.Thread(target=_archive_run, args=(d,), daemon=True)
+            _arch.update(thread=th, started=now)
+            th.start()
+        started = _arch["started"]
+    th.join(max(0.0, started + ARCHIVE_WAIT - now))
+    with _arch_lock:
+        if not th.is_alive() and _arch["dir"] == d and _arch["res"]:
+            return _arch["res"]
+    return {"ok": False, "msg": "Karte antwortet nicht (Kartenleser weg oder haengt?)"}
+
+
+def archive_root(c=None):
+    """Zielordner im Archiv-Laufwerk, oder None wenn nicht aktiv/erreichbar."""
+    c = c or load_cfg()
+    if not c.get("archive_dir") or not archive_status(c)["ok"]:
+        return None
+    return os.path.join(os.path.expanduser(c["archive_dir"]), "chdkcam")
 
 
 def image_dirs(c=None):

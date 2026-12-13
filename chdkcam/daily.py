@@ -35,6 +35,7 @@ def finished_days(c, pid, now):
 
 
 def run(force=False):
+    core.ARCHIVE_WAIT = 30   # Hintergrundlauf: ruhig warten, bis die Karte eingehaengt ist
     c = core.load_cfg()
     if not c.get("day_video"):
         return 0
