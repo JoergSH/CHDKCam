@@ -57,6 +57,7 @@ DEFAULT_CFG = {
     "shot_pause_ms": 4000,  # Pause nach dem Ausloesen (SX20 stuerzt sonst beim Zoomen ab)
     "after": "stay",       # stay | home (Zoom 0) | play (Objektiv einfahren)
     "retries": 1,
+    "usb_reset_min": 10,   # fehlt die Kamera so lange am USB: USB-Controller zuruecksetzen (0 = aus)
     "day_video": True,     # Tagesvideos automatisch erstellen (wenn das Licht aus ist)
     "day_fps": 24,
     "day_fps_scale": True,  # FPS je Position ans Intervall anpassen (gleiche Videodauer pro Tag)
@@ -234,6 +235,7 @@ def validate_cfg(new):
     after = new.get("after", c["after"])
     c["after"] = after if after in ("stay", "home", "play") else "stay"
     c["retries"] = _clamp(new.get("retries", c["retries"]), 0, 3)
+    c["usb_reset_min"] = _clamp(new.get("usb_reset_min", c["usb_reset_min"]), 0, 1440)
     pr = new.get("wb_presets", c["wb_presets"])
     out_pr, seen_pr = [], set()
     for k, x in enumerate(pr if isinstance(pr, list) else []):
@@ -461,6 +463,49 @@ def camera_on_usb():
     return False
 
 
+USB_RESET = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tools", "usb-reset.sh")
+
+
+def usb_recover(c, usb_missing):
+    """Merkt sich, seit wann die Kamera am USB fehlt. Fehlt sie usb_reset_min Minuten, wird
+    einmal der USB-Controller zurueckgesetzt (tools/usb-reset.sh per sudo, Regel legt der
+    Installer an). Bringt das nichts (z. B. Kamera aus), erst wieder, wenn sie da war.
+    Gibt True zurueck, wenn die Kamera nach dem Reset wieder am USB ist."""
+    st = read_json(STATUS_FILE, {})
+    if not usb_missing:
+        if "usb_missing_since" in st or "usb_reset_done" in st:
+            st.pop("usb_missing_since", None)
+            st.pop("usb_reset_done", None)
+            write_json_atomic(STATUS_FILE, st)
+        return False
+    now = time.time()
+    if "usb_missing_since" not in st:
+        st["usb_missing_since"] = now
+        write_json_atomic(STATUS_FILE, st)
+    mins = c.get("usb_reset_min", 0)
+    if not mins or st.get("usb_reset_done") or now - st["usb_missing_since"] < mins * 60:
+        return False
+    st["usb_reset_done"] = now
+    write_json_atomic(STATUS_FILE, st)
+    try:
+        p = subprocess.run(["sudo", "-n", USB_RESET], capture_output=True, text=True, timeout=60)
+        msg = ((p.stdout or "") + (p.stderr or "")).strip()
+        ok = p.returncode == 0
+    except (OSError, subprocess.TimeoutExpired) as e:
+        ok, msg = False, str(e)
+    if not ok:
+        log_error("USB-Reset fehlgeschlagen: %s" % (msg or "?"))
+        return False
+    for _ in range(30):
+        time.sleep(1)
+        if camera_on_usb():
+            time.sleep(3)           # Kamera kurz zur Ruhe kommen lassen
+            log(CAP_LOG, "USB-Reset: Kamera wieder da")
+            return True
+    log_error("USB-Reset ausgefuehrt, Kamera bleibt weg (aus/abgestuerzt? Strom aus/an noetig)")
+    return False
+
+
 def camera_status(c=None):
     c = c or load_cfg()
     if camera_on_usb() is False:
@@ -643,6 +688,8 @@ def capture(c=None, only=None, lock_timeout=120, ids=None):
     todo = positions
     out = ""
     usb_missing = camera_on_usb() is False
+    if usb_recover(c, usb_missing):
+        usb_missing = False
     with CamLock(timeout=lock_timeout):
         for attempt in range(0 if usb_missing else c["retries"] + 1):
             res, out = shoot_positions(c, todo, dest)

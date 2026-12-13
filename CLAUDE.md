@@ -94,9 +94,11 @@ Software-Änderungen dazu:
 Offen / nächste Schritte:
 - Hardware: Kamera und Kartenleser nicht im selben Hub wie die Logger, kurze Kabel, Ferrite,
   aktiver (eigenes Netzteil) Hub; herausfinden, was im Zelt zu den Zeitpunkten schaltet.
-- Test, ob ein Reset des USB-Controllers den toten Hub zurückholt (statt Neustart):
-  `echo 0000:00:14.0 | sudo tee /sys/bus/pci/drivers/xhci_hcd/unbind; sleep 3;
-   echo 0000:00:14.0 | sudo tee /sys/bus/pci/drivers/xhci_hcd/bind`
-  Wenn ja: automatisch auslösen (sudoers-Regel für ein Reset-Skript), wenn die Canon fehlt.
+- USB-Reset getestet 13.12. 21:24: `xhci_hcd` unbind/bind holt den toten Hub samt Kamera und
+  Kartenleser zurück, erste Aufnahme danach sofort OK. Jetzt automatisch: `core.usb_recover`
+  ruft nach `usb_reset_min` Minuten (Standard 10, 0 = aus, Einstellungen) ohne Canon am USB
+  `sudo -n /opt/chdkcam/tools/usb-reset.sh` auf. Pro Ausfall nur einmal (`usb_reset_done` in
+  status.json, wird gelöscht, sobald die Kamera wieder da ist). Die sudo-Regel
+  `/etc/sudoers.d/chdkcam` legt der Installer an. Der Reset trennt kurz auch die Logger-Ports.
 - Abgestürzte Kamera lässt sich per USB nicht zurückholen → nur Strom aus/an (z. B. schaltbare
   Steckdose am Kamera-Netzteil).

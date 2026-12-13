@@ -128,6 +128,16 @@ $SUDO cp "$SRC/tools/"*.sh "$APPDIR/tools/"
 $SUDO chmod 755 "$APPDIR"/*.py "$APPDIR"/tools/*.sh
 $SUDO find "$APPDIR" -name __pycache__ -prune -exec rm -rf {} +
 
+# USB-Reset ohne Passwort erlauben (nur dieses Skript; es gehoert root und nimmt keine Parameter)
+SUDOERS=/etc/sudoers.d/chdkcam
+echo "$RUN_USER ALL=(root) NOPASSWD: $APPDIR/tools/usb-reset.sh" | $SUDO tee "$SUDOERS.tmp" >/dev/null
+$SUDO chmod 440 "$SUDOERS.tmp"
+if $SUDO visudo -cf "$SUDOERS.tmp" >/dev/null; then
+  $SUDO mv "$SUDOERS.tmp" "$SUDOERS"
+else
+  $SUDO rm -f "$SUDOERS.tmp"; warn "sudo-Regel fuer den USB-Reset ungueltig - nicht angelegt"
+fi
+
 printf 'CHDKCAM_DATA=%s\nCHDKCAM_PORT=%s\n' "$DATA" "$PORT" | $SUDO tee "$ENVFILE" >/dev/null
 as_user mkdir -p "$DATA"
 
