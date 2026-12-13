@@ -91,6 +91,14 @@ Software-Änderungen dazu:
 - `core.camera_on_usb()` schaut in `/sys/bus/usb/devices` nach einer Canon (04a9). Fehlt sie,
   kein chdkptp-Aufruf und keine Wiederholung, Fehlermeldung `NO_USB` statt „no matching devices“.
 
+**Auslöser: USB-Kabel am 03.12. getauscht** (Jörg bestätigt). Kernel-Log je Tag:
+20.11.–02.12. Haupt-Hub 2× abgestürzt, Kamera 2× weg, CHDKCam 0 Fehlrunden;
+03.12.–13.12. Hub 8×, Kamera 30×, täglich Fehlrunden. Die EMI-Meldungen am RP2040-Hub gab es
+vorher genauso → Störquelle unverändert, das neue Kabel macht Kamera/Hub empfindlich
+(07.12. meldete sich die Kamera nur noch als full-speed). Abhilfe: altes bzw. kurzes,
+geschirmtes Kabel mit Ferrit. Danach mit derselben Zählung prüfen
+(`journalctl -k -b <n> | grep -c "usb1-port2: disabled by hub"` bzw. `"1-2.4: USB disconnect"`).
+
 Offen / nächste Schritte:
 - Hardware: Kamera und Kartenleser nicht im selben Hub wie die Logger, kurze Kabel, Ferrite,
   aktiver (eigenes Netzteil) Hub; herausfinden, was im Zelt zu den Zeitpunkten schaltet.
