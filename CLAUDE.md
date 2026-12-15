@@ -61,11 +61,23 @@ Daten in `~/chdkcam`: `config.json`, `status.json`, `capture.log`, `error.log`, 
 - Foto-Reiter: Profile speichern/laden/löschen (`photo_profiles` in der Konfiguration),
   Blende einstellbar, Belichtung/ISO/Blende als Auswahlfelder (auch bei den Positionen).
 
-## Aussetzer: Ursache gefunden (13.12.2026)
+## Aussetzer: GELÖST (Kabel, 13.–15.12.2026)
+
+Kurzfassung: Ursache war die USB-3.0-Verlängerung zur Kamera (seit 03.12.). Am 13.12. 21:40
+umgebaut: Hub sitzt jetzt oben auf dem Zelt, mit erprobtem Kabel zum PAD, Kamera direkt am Hub,
+nur noch ein Hub. Ergebnis bis 15.12.: 0 Hub-Abstürze, 0 Kamera-Abbrüche, 0 von 420 Runden ohne
+Bild. Der automatische USB-Reset bleibt als Absicherung aktiv. Aktueller Aufbau:
+```
+1-2  GenesysLogic USB2.1 Hub: 1-2.1 ESP32-S3 Master · 1-2.2 RP2040 Multimodul ·
+     1-2.3 Kartenleser · 1-2.4 Canon SX20
+```
+Bei neuen Aussetzern zuerst `journalctl -k` am PAD ansehen (siehe Befehle unten).
+
+Verlauf der Fehlersuche:
 
 Diagnose per SSH (`ssh joerg@192.168.1.111` geht ohne Passwort, `sudo` braucht eins):
 
-USB-Aufbau am TERRA PAD (alles an EINEM Port, usb1-port2):
+Damaliger USB-Aufbau (bis 13.12., alles an EINEM Port, usb1-port2):
 ```
 1-2    GenesysLogic USB2.1 Hub (05e3:0610)
  ├ 1-2.1  ESP32-S3 Master (Espressif USB-JTAG), Logger :8091
@@ -99,9 +111,7 @@ vorher genauso → Störquelle unverändert, das neue Kabel macht Kamera/Hub emp
 geschirmtes Kabel mit Ferrit. Danach mit derselben Zählung prüfen
 (`journalctl -k -b <n> | grep -c "usb1-port2: disabled by hub"` bzw. `"1-2.4: USB disconnect"`).
 
-Offen / nächste Schritte:
-- Hardware: Kamera und Kartenleser nicht im selben Hub wie die Logger, kurze Kabel, Ferrite,
-  aktiver (eigenes Netzteil) Hub; herausfinden, was im Zelt zu den Zeitpunkten schaltet.
+Folgerungen:
 - USB-Reset getestet 13.12. 21:24: `xhci_hcd` unbind/bind holt den toten Hub samt Kamera und
   Kartenleser zurück, erste Aufnahme danach sofort OK. Jetzt automatisch: `core.usb_recover`
   ruft nach `usb_reset_min` Minuten (Standard 10, 0 = aus, Einstellungen) ohne Canon am USB
